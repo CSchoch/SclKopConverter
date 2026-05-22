@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PLC Konverter – SCL / KOP / STL</title>
+<style>
+:root {
+  --base:     #1e1e2e;
+  --mantle:   #181825;
+  --crust:    #11111b;
+  --s0:       #313244;
+  --s1:       #45475a;
+  --s2:       #585b70;
+  --text:     #cdd6f4;
+  --sub1:     #bac2de;
+  --blue:     #89b4fa;
+  --green:    #a6e3a1;
+  --yellow:   #f9e2af;
+  --red:      #f38ba8;
+  --mauve:    #cba6f7;
+  --teal:     #94e2d5;
+  --peach:    #fab387;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Segoe UI', Tahoma, sans-serif;
+  background: var(--base);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────── */
+header {
+  background: var(--mantle);
+  padding: 10px 20px;
+  border-bottom: 2px solid var(--blue);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+header svg { flex-shrink: 0; }
+header h1 { font-size: 1rem; font-weight: 700; color: var(--blue); letter-spacing: .4px; }
+header .sub { color: var(--sub1); font-size: .78rem; }
+
+/* ── Workspace ───────────────────────────────── */
+.workspace {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--s0);
+  min-width: 0;
+}
+.panel:last-child { border-right: none; }
+
+/* Text panels share equal width; KOP panel is wider */
+#panel-scl, #panel-stl { flex: 1; }
+#panel-kop { flex: 1.5; }
+
+/* ── Panel header ────────────────────────────── */
+.panel-header {
+  background: var(--mantle);
+  padding: 7px 14px;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--blue);
+  border-bottom: 1px solid var(--s0);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+}
+.lang-badge {
+  background: var(--s0);
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: .68rem;
+  color: var(--sub1);
+  font-weight: 400;
+}
+
+/* ── Code editors ────────────────────────────── */
+.code-panel { display: flex; flex-direction: column; }
+.code-panel .panel-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+textarea.code-editor {
+  flex: 1;
+  width: 100%;
+  background: var(--base);
+  color: var(--text);
+  border: none;
+  outline: none;
+  font-family: 'Cascadia Code','Fira Code','Consolas',monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  resize: none;
+  padding: 12px 14px;
+  tab-size: 4;
+}
+textarea.code-editor::placeholder { color: var(--s2); }
+
+/* ── KOP panel ───────────────────────────────── */
+#panel-kop { display: flex; flex-direction: column; }
+
+.kop-toolbar {
+  background: var(--mantle);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--s0);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.tool-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--s0);
+  border: 1px solid var(--s1);
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+  transition: background .12s, border-color .12s;
+}
+.tool-item:hover { background: var(--s1); border-color: var(--blue); }
+.tool-item:active { cursor: grabbing; }
+.tool-item.dragging { opacity: .45; }
+.tool-item svg { width: 54px; height: 26px; }
+.tool-item small { font-size: .65rem; color: var(--sub1); margin-top: 2px; }
+
+.kop-actions { margin-left: auto; display: flex; gap: 6px; }
+
+.btn {
+  padding: 5px 11px;
+  border: 1px solid var(--s1);
+  border-radius: 5px;
+  background: var(--s0);
+  color: var(--text);
+  cursor: pointer;
+  font-size: .75rem;
+  transition: background .12s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--s1); }
+.btn-primary { background: var(--blue); color: var(--crust); border-color: var(--blue); font-weight: 700; }
+.btn-primary:hover { opacity: .85; }
+.btn-danger { background: var(--red); color: var(--crust); border-color: var(--red); }
+.btn-danger:hover { opacity: .85; }
+
+.kop-body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+#kop-svg {
+  display: block;
+  background: var(--mantle);
+  border: 1px solid var(--s0);
+  border-radius: 6px;
+  min-width: 200px;
+}
+
+/* SVG element classes */
+.rail  { stroke: var(--blue); stroke-width: 4; stroke-linecap: round; }
+.wire  { stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
+.wire-junction { fill: var(--blue); }
+.c-body { stroke: var(--text); stroke-width: 2; fill: none; stroke-linecap: round; }
+.c-label { fill: var(--yellow); font-family: 'Cascadia Code',monospace; font-size: 12px; text-anchor: middle; }
+.c-type  { font-family: 'Segoe UI',sans-serif; font-size: 9px; text-anchor: middle; }
+.coil-body  { stroke: var(--green); stroke-width: 2; fill: none; }
+.coil-label { fill: var(--green); font-family: 'Cascadia Code',monospace; font-size: 12px; text-anchor: middle; }
+.dz { fill: transparent; stroke: var(--s1); stroke-width: 1; stroke-dasharray: 5,3; }
+.dz-active { fill: rgba(137,180,250,.12); stroke: var(--blue); stroke-dasharray: 5,3; }
+.dz-label { fill: var(--s2); font-size: 9px; text-anchor: middle; pointer-events: none; }
+.hover-slot { fill: rgba(137,180,250,.1); stroke: var(--blue); stroke-width: 1; stroke-dasharray: 4,3; }
+.clickable { cursor: pointer; }
+.clickable:hover .c-body { stroke-width: 2.5; }
+.clickable:hover .coil-body { stroke-width: 2.5; }
+
+/* ── Modal ───────────────────────────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.65);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+.modal-backdrop.show { display: flex; }
+
+.modal {
+  background: var(--mantle);
+  border: 1px solid var(--s1);
+  border-radius: 10px;
+  padding: 22px 24px;
+  min-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.5);
+}
+.modal h3 { color: var(--blue); font-size: .9rem; }
+
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label { font-size: .73rem; color: var(--sub1); }
+
+.modal input, .modal select {
+  background: var(--s0);
+  border: 1px solid var(--s1);
+  border-radius: 5px;
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: 13px;
+  outline: none;
+  font-family: 'Cascadia Code',monospace;
+  transition: border-color .15s;
+}
+.modal input:focus, .modal select:focus { border-color: var(--blue); }
+
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ── Status bar ──────────────────────────────── */
+.status-bar {
+  background: var(--mantle);
+  border-top: 1px solid var(--s0);
+  padding: 4px 16px;
+  font-size: .7rem;
+  color: var(--sub1);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  user-select: none;
+}
+#status-text.ok  { color: var(--green); }
+#status-text.err { color: var(--red); }
+#status-text.warn { color: var(--yellow); }
+.status-hint { margin-left: auto; color: var(--s2); }
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+    <rect x="1" y="3" width="4" height="20" fill="#89b4fa" rx="1"/>
+    <rect x="21" y="3" width="4" height="20" fill="#89b4fa" rx="1"/>
+    <line x1="5" y1="13" x2="10" y2="13" stroke="#89b4fa" stroke-width="2"/>
+    <line x1="16" y1="13" x2="21" y2="13" stroke="#89b4fa" stroke-width="2"/>
+    <rect x="10" y="9" width="6" height="8" stroke="#cdd6f4" stroke-width="1.5" fill="none" rx="1"/>
+    <line x1="10" y1="17" x2="16" y2="9" stroke="#cdd6f4" stroke-width="1.2"/>
+  </svg>
+  <h1>PLC Code Konverter</h1>
+  <span class="sub">SCL · KOP · STL – Simatic kompatibel</span>
+</header>
+
+<div class="workspace">
+
+  <!-- ── SCL Panel ──────────────────────────── -->
+  <div class="panel code-panel" id="panel-scl">
+    <div class="panel-header">
+      SCL
+      <span class="lang-badge">Structured Control Language</span>
+    </div>
+    <div class="panel-body">
+      <textarea id="scl-editor" class="code-editor" spellcheck="false"
+        placeholder="SCL Code eingeben…&#10;&#10;Beispiel:&#10;Q0.0 := I0.0 AND NOT I0.1;"></textarea>
+    </div>
+  </div>
+
+  <!-- ── KOP Panel ──────────────────────────── -->
+  <div class="panel" id="panel-kop">
+    <div class="panel-header">
+      KOP
+      <span class="lang-badge">Kontaktplan / Ladder Diagram</span>
+    </div>
+    <div class="kop-toolbar">
+      <!-- Schließer (NO) -->
+      <div class="tool-item" draggable="true" data-type="NO"
+           title="Schließer (Normally Open) – Stromfluss wenn Variable TRUE">
+        <svg viewBox="0 0 54 26">
+          <line x1="0" y1="13" x2="13" y2="13" stroke="#89b4fa" stroke-width="2"/>
+          <line x1="15" y1="4" x2="15" y2="22" stroke="#cdd6f4" stroke-width="2"/>
+          <line x1="39" y1="4" x2="39" y2="22" stroke="#cdd6f4" stroke-width="2"/>
+          <line x1="39" y1="13" x2="54" y2="13" stroke="#89b4fa" stroke-width="2"/>
+        </svg>
+        <small>Schließer (NO)</small>
+      </div>
+      <!-- Öffner (NC) -->
+      <div class="tool-item" draggable="true" data-type="NC"
+           title="Öffner (Normally Closed) – Stromfluss wenn Variable FALSE">
+        <svg viewBox="0 0 54 26">
+          <line x1="0" y1="13" x2="13" y2="13" stroke="#89b4fa" stroke-width="2"/>
+          <line x1="15" y1="4" x2="15" y2="22" stroke="#cdd6f4" stroke-width="2"/>
+          <line x1="39" y1="4" x2="39" y2="22" stroke="#cdd6f4" stroke-width="2"/>
+          <line x1="15" y1="22" x2="39" y2="4" stroke="#f38ba8" stroke-width="2"/>
+          <line x1="39" y1="13" x2="54" y2="13" stroke="#89b4fa" stroke-width="2"/>
+        </svg>
+        <small>Öffner (NC)</small>
+      </div>
+      <!-- Spule -->
+      <div class="tool-item" draggable="true" data-type="COIL"
+           title="Spule – Ausgang wird gesetzt wenn Strom fließt">
+        <svg viewBox="0 0 54 26">
+          <line x1="0" y1="13" x2="13" y2="13" stroke="#a6e3a1" stroke-width="2"/>
+          <ellipse cx="27" cy="13" rx="14" ry="11" stroke="#a6e3a1" stroke-width="2" fill="none"/>
+          <line x1="41" y1="13" x2="54" y2="13" stroke="#a6e3a1" stroke-width="2"/>
+        </svg>
+        <small>Spule</small>
+      </div>
+      <div class="kop-actions">
+        <button class="btn" onclick="addBranch()">+ Zweig</button>
+        <button class="btn" onclick="removeBranch()">− Zweig</button>
+        <button class="btn" onclick="clearNetwork()" title="Netzwerk leeren">Leeren</button>
+      </div>
+    </div>
+    <div class="kop-body">
+      <svg id="kop-svg"></svg>
+    </div>
+  </div>
+
+  <!-- ── STL Panel ──────────────────────────── -->
+  <div class="panel code-panel" id="panel-stl">
+    <div class="panel-header">
+      STL / AWL
+      <span class="lang-badge">Anweisungsliste</span>
+    </div>
+    <div class="panel-body">
+      <textarea id="stl-editor" class="code-editor" spellcheck="false"
+        placeholder="STL/AWL Code eingeben…&#10;&#10;Beispiel:&#10;A  I0.0&#10;AN I0.1&#10;=  Q0.0"></textarea>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar">
+  <span id="status-text">Bereit</span>
+  <span class="status-hint">Klick → bearbeiten · Rechtsklick → löschen · Drag &amp; Drop aus Toolbar</span>
+</div>
+
+<!-- Edit Modal -->
+<div class="modal-backdrop" id="modal-backdrop">
+  <div class="modal">
+    <h3 id="modal-title">Element bearbeiten</h3>
+    <div class="field">
+      <label>Variable / Operand</label>
+      <input type="text" id="modal-var" placeholder="z.B. I0.0, M0.1, Q0.0, %I0.1" />
+    </div>
+    <div class="field" id="modal-type-wrap">
+      <label>Typ</label>
+      <select id="modal-type">
+        <option value="NO">Schließer (Normally Open)  —| |—</option>
+        <option value="NC">Öffner (Normally Closed)  —|/|—</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-danger" onclick="deleteSelected()">Löschen</button>
+      <button class="btn" onclick="closeModal()">Abbrechen</button>
+      <button class="btn btn-primary" onclick="confirmEdit()">Übernehmen</button>
+    </div>
+  </div>
+</div>
+
+<script src="converter.js"></script>
+<script>
+'use strict';
+
+/* ================================================================
+   UTILITIES (DOM-only helpers)
+================================================================ */
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+/* ================================================================
+   NETWORK DATA MODEL
+   branches: Array<Branch>        — parallel paths
+   Branch:   Array<Contact>       — series contacts
+   Contact:  { id, type('NO'|'NC'), variable }
+   coil:     { variable, type('ASSIGN'|'SET'|'RESET') }
+================================================================ */
+let network = {
+  branches: [
+    [{ id: uid(), type: 'NO', variable: 'I0.0' }]
+  ],
+  coil: { variable: 'Q0.0', type: 'ASSIGN' }
+};
+
+/* ================================================================
+   KOP RENDERER
+================================================================ */
+const K = {
+  LRX:  22,   // left rail x
+  LW:   38,   // wire: left rail → first contact
+  CW:   82,   // slot width per contact
+  CH:   18,   // contact half-height
+  BY0:  58,   // first branch center y
+  BDY:  72,   // branch y spacing
+  COIL: 66,   // coil area width
+  RRG:  18,   // gap after coil to right rail
+};
+
+function getLayout() {
+  const nb = network.branches.length;
+  const maxC = Math.max(...network.branches.map(b => b.length), 0);
+  const firstY = K.BY0;
+  const lastY  = K.BY0 + (nb-1)*K.BDY;
+
+  const juncX = K.LRX + K.LW + maxC * K.CW;   // output junction x
+  const coilMid = juncX + K.COIL/2;             // coil center x
+  const rrX = juncX + K.COIL + K.RRG;           // right rail x
+
+  const railTop = firstY - K.BDY*0.55;
+  const railBot = lastY  + K.BDY*0.55;
+
+  const W = rrX + K.LRX;
+  const H = railBot + 14;
+
+  return { nb, maxC, firstY, lastY, juncX, coilMid, rrX, railTop, railBot, W, H };
+}
+
+function renderKop() {
+  const svg = document.getElementById('kop-svg');
+  const L = getLayout();
+
+  svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
+  svg.style.width  = L.W + 'px';
+  svg.style.height = L.H + 'px';
+
+  let h = '';
+
+  /* Rails */
+  h += `<line x1="${K.LRX}" y1="${L.railTop}" x2="${K.LRX}" y2="${L.railBot}" class="rail"/>`;
+  h += `<line x1="${L.rrX}" y1="${L.railTop}" x2="${L.rrX}" y2="${L.railBot}" class="rail"/>`;
+
+  /* Rail labels */
+  h += `<text x="${K.LRX}" y="${L.railTop-5}" text-anchor="middle" fill="${'#89b4fa'}" font-size="10" font-family="monospace">L+</text>`;
+  h += `<text x="${L.rrX}" y="${L.railTop-5}" text-anchor="middle" fill="${'#89b4fa'}" font-size="10" font-family="monospace">N</text>`;
+
+  /* Vertical output-junction line if multiple branches */
+  if (L.nb > 1) {
+    h += `<line x1="${L.juncX}" y1="${L.firstY}" x2="${L.juncX}" y2="${L.lastY}" class="wire"/>`;
+    /* Junction dots */
+    h += `<circle cx="${L.juncX}" cy="${L.firstY}" r="4" class="wire-junction"/>`;
+    h += `<circle cx="${L.juncX}" cy="${L.lastY}"  r="4" class="wire-junction"/>`;
+  }
+
+  /* Coil (always at first-branch y level) */
+  h += renderCoil(L.juncX, L.firstY, L.rrX);
+
+  /* Branches */
+  network.branches.forEach((branch, bi) => {
+    const by = K.BY0 + bi * K.BDY;
+    const startX = K.LRX + K.LW;
+
+    /* Wire from left rail to first contact slot */
+    h += `<line x1="${K.LRX}" y1="${by}" x2="${startX}" y2="${by}" class="wire"/>`;
+
+    /* Contacts */
+    branch.forEach((c, ci) => {
+      const slotX = startX + ci * K.CW;
+      h += renderContact(c, slotX, by, bi, ci);
+    });
+
+    /* Wire from last contact to output junction */
+    const afterX = startX + branch.length * K.CW;
+    h += `<line x1="${afterX}" y1="${by}" x2="${L.juncX}" y2="${by}" class="wire"/>`;
+
+    /* Drop zone indicator (dashed rect at end of branch) */
+    const dzX = afterX + 6;
+    const dzW = Math.max(L.juncX - afterX - 12, 20);
+    if (dzW > 10) {
+      h += `<rect x="${dzX}" y="${by - 14}" width="${dzW}" height="28"
+              rx="4" class="dz" data-drop="1"/>`;
+    }
+  });
+
+  /* "Add branch" hint button */
+  const addY = L.lastY + K.BDY * 0.65;
+  h += `<g onclick="addBranch()" style="cursor:pointer" title="Neuen Zweig hinzufügen">
+    <rect x="${K.LRX+2}" y="${addY-11}" width="88" height="22" rx="5"
+      fill="#313244" stroke="#45475a" stroke-width="1"/>
+    <text x="${K.LRX+46}" y="${addY+4}" text-anchor="middle"
+      fill="#bac2de" font-size="10" font-family="Segoe UI,sans-serif">+ Zweig</text>
+  </g>`;
+
+  svg.innerHTML = h;
+  attachSVGEvents();
+}
+
+function renderContact(c, slotX, by, bi, ci) {
+  const w = K.CW;
+  const cw = 22;   // half-width of contact marks
+  const mid = slotX + w/2;
+
+  let h = '';
+  /* Left wire segment */
+  h += `<line x1="${slotX}" y1="${by}" x2="${mid-cw-3}" y2="${by}" class="wire"/>`;
+  /* Right wire segment */
+  h += `<line x1="${mid+cw+3}" y1="${by}" x2="${slotX+w}" y2="${by}" class="wire"/>`;
+
+  /* Clickable group */
+  h += `<g class="clickable"
+    onclick="onContactClick(${bi},${ci})"
+    oncontextmenu="onContactRightClick(event,${bi},${ci})"
+    title="${c.type==='NC'?'Öffner':'Schließer'}: ${esc(c.variable)}">`;
+
+  /* Hit area */
+  h += `<rect x="${mid-cw-6}" y="${by-K.CH-8}" width="${(cw+6)*2}" height="${K.CH*2+16}" fill="transparent"/>`;
+
+  /* Left stick */
+  h += `<line x1="${mid-cw}" y1="${by-K.CH}" x2="${mid-cw}" y2="${by+K.CH}" class="c-body"/>`;
+  /* Right stick */
+  h += `<line x1="${mid+cw}" y1="${by-K.CH}" x2="${mid+cw}" y2="${by+K.CH}" class="c-body"/>`;
+
+  /* NC diagonal */
+  if (c.type === 'NC') {
+    h += `<line x1="${mid-cw}" y1="${by+K.CH}" x2="${mid+cw}" y2="${by-K.CH}" stroke="#f38ba8" stroke-width="2" stroke-linecap="round"/>`;
+  }
+
+  /* Label above */
+  h += `<text x="${mid}" y="${by-K.CH-6}" class="c-label">${esc(c.variable)}</text>`;
+
+  /* Type indicator below */
+  h += `<text x="${mid}" y="${by+K.CH+13}" class="c-type"
+    fill="${c.type==='NC'?'#f38ba8':'#a6e3a1'}">${c.type==='NC'?'Ö':'S'}</text>`;
+
+  h += '</g>';
+  return h;
+}
+
+function renderCoil(juncX, by, rrX) {
+  const cx = juncX + K.COIL/2;
+  const rx = 16, ry = K.CH;
+
+  let h = '';
+  /* Wire from junction to coil left */
+  h += `<line x1="${juncX}" y1="${by}" x2="${cx-rx-3}" y2="${by}" class="wire"/>`;
+  /* Wire from coil right to right rail */
+  h += `<line x1="${cx+rx+3}" y1="${by}" x2="${rrX}" y2="${by}" class="wire"/>`;
+
+  h += `<g class="clickable" onclick="onCoilClick()" title="Spule: ${esc(network.coil.variable)}">`;
+  /* Hit area */
+  h += `<rect x="${cx-rx-8}" y="${by-ry-8}" width="${(rx+8)*2}" height="${ry*2+16}" fill="transparent"/>`;
+  /* Ellipse */
+  h += `<ellipse cx="${cx}" cy="${by}" rx="${rx}" ry="${ry}" class="coil-body"/>`;
+  /* Label */
+  h += `<text x="${cx}" y="${by-ry-6}" class="coil-label">${esc(network.coil.variable)}</text>`;
+  h += '</g>';
+  return h;
+}
+
+/* ================================================================
+   SVG EVENTS (drag-drop + hover slot highlight)
+================================================================ */
+function svgCoords(e) {
+  const svg = document.getElementById('kop-svg');
+  const rect = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  return {
+    x: (e.clientX - rect.left) * vb.width  / rect.width,
+    y: (e.clientY - rect.top)  * vb.height / rect.height,
+  };
+}
+
+function hitTest(svgX, svgY) {
+  const L = getLayout();
+  const nb = network.branches.length;
+  const startX = K.LRX + K.LW;
+
+  /* Which branch? */
+  const bi = Math.round((svgY - K.BY0) / K.BDY);
+  if (bi < 0 || bi >= nb) return null;
+
+  /* Which slot? */
+  const rel = svgX - startX;
+  const ci = Math.max(0, Math.min(Math.floor(rel / K.CW), network.branches[bi].length));
+  return { bi, ci };
+}
+
+let hoverSlot = null;
+
+function attachSVGEvents() {
+  const svg = document.getElementById('kop-svg');
+
+  svg.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const p = svgCoords(e);
+    const slot = hitTest(p.x, p.y);
+    if (slot && (hoverSlot?.bi !== slot.bi || hoverSlot?.ci !== slot.ci)) {
+      hoverSlot = slot;
+      showSlotHover(slot);
+    }
+  });
+
+  svg.addEventListener('dragleave', e => {
+    hoverSlot = null;
+    removeSlotHover();
+  });
+
+  svg.addEventListener('drop', e => {
+    e.preventDefault();
+    hoverSlot = null;
+    removeSlotHover();
+
+    const type = e.dataTransfer.getData('text/plain') || dragType;
+    if (!type) return;
+
+    const p = svgCoords(e);
+    const slot = hitTest(p.x, p.y);
+
+    if (type === 'COIL') { onCoilClick(); return; }
+
+    if (slot) {
+      const c = { id:uid(), type, variable:'I0.0' };
+      network.branches[slot.bi].splice(slot.ci, 0, c);
+      renderKop();
+      triggerUpdate('kop');
+      setTimeout(() => onContactClick(slot.bi, slot.ci), 40);
+    } else {
+      /* Drop outside valid zone → append to last branch */
+      const bi = network.branches.length - 1;
+      const c = { id:uid(), type, variable:'I0.0' };
+      network.branches[bi].push(c);
+      const ci = network.branches[bi].length - 1;
+      renderKop();
+      triggerUpdate('kop');
+      setTimeout(() => onContactClick(bi, ci), 40);
+    }
+  });
+}
+
+function showSlotHover(slot) {
+  removeSlotHover();
+  const svg = document.getElementById('kop-svg');
+  const by = K.BY0 + slot.bi * K.BDY;
+  const startX = K.LRX + K.LW;
+  const slotX = startX + slot.ci * K.CW;
+
+  const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+  rect.setAttribute('id', 'hover-slot-indicator');
+  rect.setAttribute('x', slotX + 4);
+  rect.setAttribute('y', by - 20);
+  rect.setAttribute('width', K.CW - 8);
+  rect.setAttribute('height', 40);
+  rect.setAttribute('rx', '5');
+  rect.setAttribute('class', 'hover-slot');
+  rect.style.pointerEvents = 'none';
+  svg.appendChild(rect);
+}
+
+function removeSlotHover() {
+  const el = document.getElementById('hover-slot-indicator');
+  if (el) el.remove();
+}
+
+/* ================================================================
+   TOOLBAR DRAG
+================================================================ */
+let dragType = null;
+
+document.querySelectorAll('.tool-item').forEach(el => {
+  el.addEventListener('dragstart', e => {
+    dragType = el.dataset.type;
+    el.classList.add('dragging');
+    e.dataTransfer.setData('text/plain', el.dataset.type);
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+});
+
+/* ================================================================
+   MODAL – EDIT ELEMENT
+================================================================ */
+let editTarget = null; // { type:'contact'|'coil', bi?, ci? }
+
+function onContactClick(bi, ci) {
+  const c = network.branches[bi][ci];
+  editTarget = { type:'contact', bi, ci };
+  document.getElementById('modal-title').textContent = 'Kontakt bearbeiten';
+  document.getElementById('modal-var').value = c.variable;
+  document.getElementById('modal-type').value = c.type;
+  document.getElementById('modal-type-wrap').style.display = 'flex';
+  document.getElementById('modal-backdrop').classList.add('show');
+  setTimeout(() => { document.getElementById('modal-var').select(); }, 30);
+}
+
+function onContactRightClick(e, bi, ci) {
+  e.preventDefault();
+  editTarget = { type:'contact', bi, ci };
+  deleteSelected();
+}
+
+function onCoilClick() {
+  editTarget = { type:'coil' };
+  document.getElementById('modal-title').textContent = 'Spule bearbeiten';
+  document.getElementById('modal-var').value = network.coil.variable;
+  document.getElementById('modal-type-wrap').style.display = 'none';
+  document.getElementById('modal-backdrop').classList.add('show');
+  setTimeout(() => { document.getElementById('modal-var').select(); }, 30);
+}
+
+function confirmEdit() {
+  const v = document.getElementById('modal-var').value.trim() || 'I0.0';
+  const t = document.getElementById('modal-type').value;
+  if (!editTarget) return;
+  if (editTarget.type === 'contact') {
+    network.branches[editTarget.bi][editTarget.ci].variable = v;
+    network.branches[editTarget.bi][editTarget.ci].type = t;
+  } else {
+    network.coil.variable = v;
+  }
+  closeModal();
+  renderKop();
+  triggerUpdate('kop');
+}
+
+function deleteSelected() {
+  if (!editTarget) return;
+  if (editTarget.type === 'contact') {
+    network.branches[editTarget.bi].splice(editTarget.ci, 1);
+  }
+  closeModal();
+  renderKop();
+  triggerUpdate('kop');
+}
+
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.remove('show');
+  editTarget = null;
+}
+
+document.getElementById('modal-backdrop').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-backdrop')) closeModal();
+});
+document.getElementById('modal-var').addEventListener('keydown', e => {
+  if (e.key === 'Enter')  confirmEdit();
+  if (e.key === 'Escape') closeModal();
+});
+
+/* ================================================================
+   BRANCH MANAGEMENT
+================================================================ */
+function addBranch() {
+  network.branches.push([{ id:uid(), type:'NO', variable:'I0.0' }]);
+  renderKop();
+  triggerUpdate('kop');
+}
+
+function removeBranch() {
+  if (network.branches.length <= 1) return;
+  network.branches.pop();
+  renderKop();
+  triggerUpdate('kop');
+}
+
+function clearNetwork() {
+  if (!confirm('Netzwerk wirklich leeren?')) return;
+  network = { branches:[[]], coil:{ variable:'Q0.0', type:'ASSIGN' } };
+  renderKop();
+  triggerUpdate('kop');
+}
+
+/* ================================================================
+   UPDATE PROPAGATION (debounced, lock prevents loops)
+================================================================ */
+let syncing = false;
+
+function triggerUpdate(source) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    if (source !== 'scl') document.getElementById('scl-editor').value = networkToSCL(network);
+    if (source !== 'stl') document.getElementById('stl-editor').value = networkToSTL(network);
+    if (source !== 'kop') renderKop();
+    setStatus('ok', source === 'kop' ? 'KOP geändert' : source === 'scl' ? 'SCL geändert' : 'STL geändert');
+  } catch(e) {
+    setStatus('err', e.message);
+  }
+  setTimeout(() => { syncing = false; }, 20);
+}
+
+let sclTimer = null;
+document.getElementById('scl-editor').addEventListener('input', function() {
+  clearTimeout(sclTimer);
+  sclTimer = setTimeout(() => {
+    if (syncing) return;
+    const p = parseSCL(this.value);
+    if (p) {
+      network = p;
+      syncing = true;
+      document.getElementById('stl-editor').value = networkToSTL(network);
+      renderKop();
+      setTimeout(()=>{ syncing=false; }, 20);
+      setStatus('ok', 'SCL geparst');
+    } else {
+      setStatus('warn', 'SCL konnte nicht geparst werden – manuelle Eingabe');
+    }
+  }, 380);
+});
+
+let stlTimer = null;
+document.getElementById('stl-editor').addEventListener('input', function() {
+  clearTimeout(stlTimer);
+  stlTimer = setTimeout(() => {
+    if (syncing) return;
+    const p = parseSTL(this.value);
+    if (p) {
+      network = p;
+      syncing = true;
+      document.getElementById('scl-editor').value = networkToSCL(network);
+      renderKop();
+      setTimeout(()=>{ syncing=false; }, 20);
+      setStatus('ok', 'STL geparst');
+    } else {
+      setStatus('warn', 'STL konnte nicht geparst werden – manuelle Eingabe');
+    }
+  }, 380);
+});
+
+/* ================================================================
+   STATUS BAR
+================================================================ */
+function setStatus(type, msg) {
+  const el = document.getElementById('status-text');
+  el.className = type;
+  el.textContent = type === 'ok' ? ('✓ ' + msg) : type === 'err' ? ('✗ ' + msg) : ('⚠ ' + msg);
+}
+
+/* ================================================================
+   INIT
+================================================================ */
+renderKop();
+triggerUpdate('kop');
+</script>
+</body>
+</html>

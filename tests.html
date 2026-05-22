@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tests – PLC Konverter</title>
+<style>
+:root {
+  --base: #1e1e2e; --mantle: #181825; --s0: #313244; --s1: #45475a;
+  --text: #cdd6f4; --sub1: #bac2de; --blue: #89b4fa;
+  --green: #a6e3a1; --red: #f38ba8; --yellow: #f9e2af;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: var(--base); color: var(--text); padding: 24px; }
+h1 { color: var(--blue); margin-bottom: 4px; font-size: 1.1rem; }
+.subtitle { color: var(--sub1); font-size: .8rem; margin-bottom: 20px; }
+
+#summary {
+  display: flex; gap: 20px; align-items: center;
+  background: var(--mantle); border-radius: 8px; padding: 14px 20px;
+  margin-bottom: 20px; border: 1px solid var(--s0);
+}
+.stat { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.stat-num { font-size: 1.6rem; font-weight: 700; }
+.stat-lbl { font-size: .7rem; color: var(--sub1); }
+.pass-num { color: var(--green); }
+.fail-num { color: var(--red); }
+.skip-num { color: var(--yellow); }
+
+#run-btn {
+  margin-left: auto; padding: 8px 18px;
+  background: var(--blue); color: #11111b;
+  border: none; border-radius: 6px; cursor: pointer;
+  font-size: .85rem; font-weight: 700;
+}
+#run-btn:hover { opacity: .85; }
+
+.section-title {
+  font-size: .75rem; font-weight: 700; color: var(--blue);
+  margin: 16px 0 6px; letter-spacing: .4px;
+}
+
+.result {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 6px 12px; border-radius: 5px; margin-bottom: 2px;
+  font-size: .78rem; font-family: 'Cascadia Code', 'Fira Code', monospace;
+}
+.result.pass { background: rgba(166,227,161,.08); }
+.result.fail { background: rgba(243,139,168,.12); }
+.result .icon { flex-shrink: 0; font-size: .9rem; }
+.result .name { color: var(--text); }
+.result .err  { color: var(--red); margin-top: 3px; white-space: pre-wrap; font-size: .72rem; }
+</style>
+</head>
+<body>
+<h1>PLC Konverter – Test Suite</h1>
+<p class="subtitle">Browser-Tests für converter.js  ·  <a href="index.html" style="color:var(--blue)">← App öffnen</a></p>
+
+<div id="summary">
+  <div class="stat"><span class="stat-num pass-num" id="s-pass">–</span><span class="stat-lbl">Bestanden</span></div>
+  <div class="stat"><span class="stat-num fail-num" id="s-fail">–</span><span class="stat-lbl">Fehlgeschlagen</span></div>
+  <div class="stat"><span class="stat-num" id="s-total" style="color:var(--sub1)">–</span><span class="stat-lbl">Gesamt</span></div>
+  <button id="run-btn" onclick="runAll()">▶ Tests ausführen</button>
+</div>
+
+<div id="results"></div>
+
+<script src="converter.js"></script>
+<script>
+'use strict';
+
+/* ── Test harness ───────────────────────── */
+let results = [];
+let currentSection = '';
+
+function section(name) { currentSection = name; }
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, pass: true, section: currentSection });
+  } catch (e) {
+    results.push({ name, pass: false, error: e.message, section: currentSection });
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || 'Assertion failed');
+}
+
+function eq(actual, expected, msg) {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) throw new Error((msg ? msg + '\n' : '') + 'Expected: ' + b + '\nGot:      ' + a);
+}
+
+/* helpers */
+function noC(v) { return { type:'NO', variable:v }; }
+function ncC(v) { return { type:'NC', variable:v }; }
+function stripIds(net) {
+  if (!net) return null;
+  return {
+    branches: net.branches.map(b => b.map(c => ({ type:c.type, variable:c.variable }))),
+    coil: { variable:net.coil.variable, type:net.coil.type },
+  };
+}
+
+/* ── Test definitions ───────────────────── */
+function defineTests() {
+  results = [];
+
+  // ── tokenize ──────────────────────────
+  section('tokenize');
+  test('simple variable',            () => eq(tokenize('I0.0'), ['I0.0']));
+  test('AND expression',             () => eq(tokenize('A AND B'), ['A','AND','B']));
+  test('parentheses',                () => eq(tokenize('(A OR B)'), ['(','A','OR','B',')']));
+  test('NOT keyword',                () => eq(tokenize('NOT I0.1'), ['NOT','I0.1']));
+  test('complex expression',         () => eq(tokenize('(A AND NOT B) OR C'), ['(','A','AND','NOT','B',')','OR','C']));
+  test('empty string → []',          () => eq(tokenize(''), []));
+
+  // ── parseExpr ─────────────────────────
+  section('parseExpr');
+  test('single variable',            () => eq(parseExpr('I0.0'), {t:'VAR',name:'I0.0'}));
+  test('NOT variable',               () => eq(parseExpr('NOT X'), {t:'NOT',v:{t:'VAR',name:'X'}}));
+  test('A AND B',                    () => eq(parseExpr('A AND B').t, 'AND'));
+  test('A OR B',                     () => eq(parseExpr('A OR B').t, 'OR'));
+  test('AND tighter than OR',        () => { const t=parseExpr('A OR B AND C'); eq(t.t,'OR'); eq(t.r.t,'AND'); });
+  test('parentheses override',       () => eq(parseExpr('(A OR B) AND C').t, 'AND'));
+  test('TRUE constant',              () => eq(parseExpr('TRUE'), {t:'CONST',v:true}));
+  test('FALSE constant',             () => eq(parseExpr('false'), {t:'CONST',v:false}));
+  test('case-insensitive keywords',  () => eq(parseExpr('a and b').t, 'AND'));
+
+  // ── networkToSCL ──────────────────────
+  section('networkToSCL');
+  const mkNet = (branches, coilVar='Q0.0', coilType='ASSIGN') => ({ branches, coil:{variable:coilVar,type:coilType} });
+  const NO = (v) => ({ id:'x', type:'NO', variable:v });
+  const NC = (v) => ({ id:'x', type:'NC', variable:v });
+
+  test('single NO contact',          () => eq(networkToSCL(mkNet([[NO('I0.0')]])), 'Q0.0 := I0.0;'));
+  test('single NC contact',          () => eq(networkToSCL(mkNet([[NC('I0.1')]])), 'Q0.0 := NOT I0.1;'));
+  test('two contacts in series AND', () => eq(networkToSCL(mkNet([[NO('I0.0'),NO('I0.1')]])), 'Q0.0 := (I0.0 AND I0.1);'));
+  test('mixed NO+NC in series',      () => eq(networkToSCL(mkNet([[NO('I0.0'),NC('I0.1')]])), 'Q0.0 := (I0.0 AND NOT I0.1);'));
+  test('two branches → OR',          () => { const s=networkToSCL(mkNet([[NO('I0.0')],[NO('I0.1')]])); assert(s.includes('OR')); });
+  test('empty branches → FALSE',     () => eq(networkToSCL(mkNet([[]])), 'Q0.0 := FALSE;'));
+  test('coil SET → IF/SET',          () => { const s=networkToSCL(mkNet([[NO('I0.0')]],'M0.0','SET')); assert(s.includes('SET M0.0')); });
+  test('coil RESET → IF/RESET',      () => { const s=networkToSCL(mkNet([[NO('I0.0')]],'M0.0','RESET')); assert(s.includes('RESET M0.0')); });
+
+  // ── networkToSTL ──────────────────────
+  section('networkToSTL');
+  test('single NO',                  () => eq(networkToSTL(mkNet([[NO('I0.0')]])), 'A  I0.0\n=  Q0.0'));
+  test('single NC',                  () => eq(networkToSTL(mkNet([[NC('I0.1')]])), 'AN I0.1\n=  Q0.0'));
+  test('two in series',              () => eq(networkToSTL(mkNet([[NO('I0.0'),NC('I0.1')]])), 'A  I0.0\nAN I0.1\n=  Q0.0'));
+  test('two branches → O separator', () => eq(networkToSTL(mkNet([[NO('I0.0')],[NO('I0.1')]])), 'A  I0.0\nO\nA  I0.1\n=  Q0.0'));
+  test('three branches',             () => eq(networkToSTL(mkNet([[NO('A')],[NC('B')],[NO('C')]],'Q1')), 'A  A\nO\nAN B\nO\nA  C\n=  Q1'));
+  test('empty → only coil',         () => eq(networkToSTL(mkNet([[]])), '=  Q0.0'));
+
+  // ── parseSCL ──────────────────────────
+  section('parseSCL');
+  test('single NO',                  () => eq(stripIds(parseSCL('Q0.0 := I0.0;')), {branches:[[noC('I0.0')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('single NC (NOT)',            () => eq(stripIds(parseSCL('Q0.0 := NOT I0.1;')), {branches:[[ncC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('AND → one branch, two c.',   () => eq(stripIds(parseSCL('Q0.0 := I0.0 AND I0.1;')), {branches:[[noC('I0.0'),noC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('AND with NOT',               () => eq(stripIds(parseSCL('Q0.0 := I0.0 AND NOT I0.1;')), {branches:[[noC('I0.0'),ncC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('OR → two branches',          () => { const r=stripIds(parseSCL('Q0.0 := I0.0 OR I0.1;')); eq(r.branches.length,2); });
+  test('parenthesised AND+OR',       () => { const r=stripIds(parseSCL('Q0.0 := (I0.0 AND I0.1) OR I0.2;')); eq(r.branches.length,2); eq(r.branches[0],[noC('I0.0'),noC('I0.1')]); });
+  test('without semicolon',          () => assert(parseSCL('Q0.0 := I0.0') !== null));
+  test('multiline (newlines flat.)', () => { const r=stripIds(parseSCL('Q0.0 := I0.0\n    OR I0.1;')); eq(r.branches.length,2); });
+  test('dot notation variable',      () => assert(parseSCL('Q0.0 := DB1.myVar;') !== null));
+  test('invalid → null',             () => eq(parseSCL('this is not scl'), null));
+  test('empty → null',               () => eq(parseSCL(''), null));
+
+  // ── parseSTL ──────────────────────────
+  section('parseSTL');
+  test('single A',                   () => eq(stripIds(parseSTL('A  I0.0\n=  Q0.0')), {branches:[[noC('I0.0')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('single AN (NC)',             () => eq(stripIds(parseSTL('AN I0.1\n=  Q0.0')), {branches:[[ncC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('A + AN in series',           () => eq(stripIds(parseSTL('A  I0.0\nAN I0.1\n=  Q0.0')), {branches:[[noC('I0.0'),ncC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('O separator → parallel',    () => eq(stripIds(parseSTL('A  I0.0\nO\nA  I0.1\n=  Q0.0')), {branches:[[noC('I0.0')],[noC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('three branches with O',      () => { const r=stripIds(parseSTL('A  I0.0\nO\nAN I0.1\nO\nA  I0.2\n=  Q1.0')); eq(r.branches.length,3); });
+  test('coil variable',              () => eq(parseSTL('A  I0.0\n=  M5.3').coil.variable, 'M5.3'));
+  test('case-insensitive',           () => eq(stripIds(parseSTL('a  I0.0\nan I0.1\n=  Q0.0')), {branches:[[noC('I0.0'),ncC('I0.1')]],coil:{variable:'Q0.0',type:'ASSIGN'}}));
+  test('ignores // comments',        () => eq(stripIds(parseSTL('// Kommentar\nA  I0.0\n=  Q0.0')).branches[0].length, 1));
+  test('empty → null',               () => eq(parseSTL(''), null));
+  test('only comments → null',       () => eq(parseSTL('// nothing'), null));
+
+  // ── Round-trip ────────────────────────
+  section('Round-trip');
+  const rtNet = {
+    branches:[
+      [{id:'a',type:'NO',variable:'I0.0'},{id:'b',type:'NC',variable:'I0.1'}],
+      [{id:'c',type:'NO',variable:'I0.2'}],
+    ],
+    coil:{variable:'Q0.0',type:'ASSIGN'},
+  };
+
+  test('network → SCL → parseSCL → same SCL', () => {
+    const scl = networkToSCL(rtNet);
+    eq(networkToSCL(parseSCL(scl)), scl);
+  });
+  test('network → STL → parseSTL → same STL', () => {
+    const stl = networkToSTL(rtNet);
+    eq(networkToSTL(parseSTL(stl)), stl);
+  });
+  test('parseSCL shape stable after re-parse', () => {
+    const input = 'Q0.0 := (I0.0 AND I0.1) OR NOT I0.2;';
+    eq(stripIds(parseSCL(networkToSCL(parseSCL(input)))), stripIds(parseSCL(input)));
+  });
+  test('parseSTL shape stable after re-parse', () => {
+    const input = 'A  I0.0\nAN I0.1\nO\nA  I0.2\n=  Q0.0';
+    eq(stripIds(parseSTL(networkToSTL(parseSTL(input)))), stripIds(parseSTL(input)));
+  });
+  test('SCL ↔ STL consistent (single branch)', () => {
+    const net = {branches:[[{id:'a',type:'NO',variable:'I0.0'},{id:'b',type:'NC',variable:'I0.1'}]],coil:{variable:'Q0.0',type:'ASSIGN'}};
+    eq(stripIds(parseSCL(networkToSCL(net))), stripIds(parseSTL(networkToSTL(net))));
+  });
+  test('SCL ↔ STL consistent (two branches)', () => {
+    const net = {branches:[[{id:'a',type:'NO',variable:'A'},{id:'b',type:'NC',variable:'B'}],[{id:'c',type:'NO',variable:'C'}]],coil:{variable:'Q1',type:'ASSIGN'}};
+    eq(stripIds(parseSCL(networkToSCL(net))), stripIds(parseSTL(networkToSTL(net))));
+  });
+}
+
+/* ── Render results ─────────────────────── */
+function render() {
+  const pass  = results.filter(r => r.pass).length;
+  const fail  = results.filter(r => !r.pass).length;
+  document.getElementById('s-pass').textContent  = pass;
+  document.getElementById('s-fail').textContent  = fail;
+  document.getElementById('s-total').textContent = results.length;
+
+  const container = document.getElementById('results');
+  container.innerHTML = '';
+
+  let lastSection = null;
+  results.forEach(r => {
+    if (r.section !== lastSection) {
+      lastSection = r.section;
+      const hd = document.createElement('div');
+      hd.className = 'section-title';
+      hd.textContent = r.section;
+      container.appendChild(hd);
+    }
+    const el = document.createElement('div');
+    el.className = 'result ' + (r.pass ? 'pass' : 'fail');
+    el.innerHTML = `<span class="icon">${r.pass ? '✓' : '✗'}</span>
+      <div>
+        <div class="name">${esc(r.name)}</div>
+        ${r.error ? '<div class="err">' + esc(r.error) + '</div>' : ''}
+      </div>`;
+    container.appendChild(el);
+  });
+}
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function runAll() {
+  defineTests();
+  render();
+}
+
+/* Auto-run on load */
+runAll();
+</script>
+</body>
+</html>
